@@ -238,10 +238,17 @@ class Finder:
             self.patterns += more
         self.names = {}  # First word of a detected name -> {name: pattern}
 
-    def _remember(self, name, kind='PERSON', guessed=False):
-        """A name spotted once is replaced everywhere, even where the model misses it."""
+    def _remember(self, name, kind='PERSON', guessed=False, typed=False):
+        """A name spotted once is replaced everywhere, even where the model misses it. typed: with missing or odd capital letters."""
         from .names import LABELS
         name = ' '.join(re.sub(r'^\W+|\W+$', '', name).split())
+        if typed:  # Hide the usual spelling of each part too, and the typed one when it is not also a word.
+            from .names import _ordinary
+            for word in name.split():
+                start = _WORD.match(word)
+                if start and len(word) > 3 and not _ordinary(word) and word.casefold() not in self.kept:
+                    self.names.setdefault(start.group().casefold(), {})[word] = re.compile(re.escape(word) + r'(?!\w)')
+            name = ' '.join(word[:1].upper() + word[1:] for word in name.split())
         if name.casefold() in self.kept:
             return
         if self.personal:
@@ -272,6 +279,9 @@ class Finder:
             for match in pattern.finditer(text):
                 if category != 'CREDIT_CARD' or _luhn(match.group()):
                     yield *match.span(part), priority, category
+        yield from self._name_matches(text)
+
+    def _name_matches(self, text):
         if self.names:
             for word in _WORD.finditer(text):
                 for name, pattern in self.names.get(word.group().casefold(), {}).items():
@@ -318,6 +328,7 @@ class Finder:
                 if category == 'PERSON':
                     for match in pattern.finditer(joined):
                         self._remember(match.group('v'))
+                        spans.append((*match.span('v'), len(self.patterns), 'PERSON'))
         if self.auto_names and self.personal:
             from .names import entities
             known = {form: entities(form) for form in dict.fromkeys(form for form, _ in forms) if _LETTER.search(form)}
@@ -341,6 +352,14 @@ class Finder:
                         continue  # Already found, perhaps as a place.
                     self._remember(form[start:end], guessed=True)
                     spans.append((offset + start, offset + end, len(self.patterns), 'PERSON'))
+            if self.personal:
+                from .names import rest_of_names
+                from .personal import name_values
+                known = {span[:2]: span[3] for span in (*spans, *self._name_matches(joined))}
+                people = {span for span, kind in known.items() if kind == 'PERSON'}
+                for start, end in rest_of_names(joined, people, name_values(joined), known.keys() - people):
+                    self._remember(joined[start:end], typed=True)
+                    spans.append((start, end, len(self.patterns), 'PERSON'))
         spans.extend(self._matches(joined))
         # Overlapping matches become one, so no part of either is left behind.
         # The longest match names the category.

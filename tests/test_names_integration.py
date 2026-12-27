@@ -66,6 +66,33 @@ class UnusualNamesTests(unittest.TestCase):
         self.assertEqual(self.left('Call Zebulon Quackenbush Tuesday.'),'Call _ Tuesday.')
         self.assertEqual(self.left('Promise Quillstead Lease Agreement'),'_ Lease Agreement')
         self.assertEqual(self.left('We told Saoirse that Braxtynn moved.'),'We told _ that _ moved.')
+    def test_last_names_in_small_letters(self):
+        for name in ('Jenkins peperoni','Maria lopez','DANIEL nguyen','luis Delgado',"Sean o'malley",'Itzel huamani'):
+            for text in ('Patient: {}','Client: Itzel Moreno and {}','Insured: {}, Mesa office','I met {} at the clinic.','The claim from {} was approved.'):
+                with self.subTest(name=name,text=text):
+                    self.assertNotRegex(self.left(text.format(name)),'(?i)'+'|'.join(name.split()))
+        for name in ('John smith','Emma stone','maria lopez','Robert KOWALSKI'):  # Also everyday words, or no capital at all: behind a label only.
+            self.assertEqual(self.left(f'Patient: {name}\nSeen today.'),'Patient: _\nSeen today.')
+    def test_a_last_name_in_small_letters_is_hidden_again_later(self):
+        result=scrub_text('Patient: Jenkins peperoni\nMr. Peperoni called. Then peperoni left.',auto_names=True,personal=True)
+        self.assertNotRegex(result.scrubbed_text,'(?i)jenkins|peperoni')
+        self.assertIn('Jenkins peperoni',result.vault.token_to_raw.values())
+        self.assertEqual(restore_text(result.scrubbed_text,result.vault),'Patient: Jenkins peperoni\nMr. Peperoni called. Then peperoni left.')
+    def test_odd_marks_beside_a_name(self):
+        for text in ("Patient: Maria 'lopez","Patient: \u0130 lopez \u00f1","Patient: Maria lopez- 'Sean o'malley",'Patient: : lopez jenkins & , Peperoni'):
+            with self.subTest(text=text):
+                self.left(text)
+    def test_small_words_after_a_name_stay(self):
+        for text in ('Jenkins called today.','Moreno and staff met on Monday.',"Maria didn't answer.",'Maria didnt answer.','Jenkins recieved the letter.','We mailed Maria a card.',
+                     'Patient: Maria Lopez reports knee pain','Contact: Karen Fitzwilliam work phone','Claimant: Emma Stone via email','Insured: Kevin Brown et al','Contact: front desk',
+                     'Patient: new patient intake','Client: see attached','Name: not provided'):
+            with self.subTest(text=text):
+                small=[word for word in re.findall(r"[\w']+",text) if word.islower()]
+                self.assertEqual([word for word in re.findall(r"[\w']+",self.left(text)) if word.islower()],small)
+    def test_many_unknown_words_are_fast(self):
+        started=time.monotonic()
+        scrub_text('Patient: Itzel Moreno and Jenkins peperoni. '*3000,auto_names=True,personal=True)
+        self.assertLess(time.monotonic()-started,20)
     def test_ordinary_capitals_are_not_names(self):
         text=('Quarterly Sales Review. The Blue Ridge Consulting team asked for the Master Service Agreement. The Human Resources Department will post a Benefits Summary. '
               'A Precious Metals report and a Used Car Listing are attached. The Honda Civic needs work. Open Microsoft Excel, then Print Preview. The Fair Housing Act applies. '

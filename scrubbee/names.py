@@ -179,6 +179,88 @@ def unusual_names(text):
     return found
 
 
+# Someone in a hurry types "Maria lopez" or "maria Lopez". The word beside a found name belongs to it when no dictionary has it.
+_NEXT = re.compile(rf"[ ](?P<w>(?:{_SMALL}[ ])?[^\W\d_][\w'-]*)(?![\w@/\\]|\.\w)")
+_PREVIOUS = re.compile(r"(?<![\w@/.\\'-])[^\W\d_][\w'-]*(?=[ ]\Z)")
+_SMALL_WORDS = frozenset(_SMALL[3:-1].replace('|', ' ').split())
+# Not in the dictionary, and still not a name: endings of names, short forms, and words typed without their apostrophe.
+_SHORT = frozenset('''
+    abt aka approx apt arent asap attn btw cant cellphone cntr couldnt dba didnt dnt doesnt dont dept dob ect esq et etc ext fka fwd fyi hadnt hasnt havent
+    ii iii isnt iv jr lpn mgr misc msg nka pls postop preop pts pt recd req rn rsvp shouldnt sr ssn tbd tel thru txt versus vm vs wasnt werent whos wont
+    wouldnt'''.split())
+_TYPED_VERB = re.compile(r"[a-z]{3,}(?<![me])ed|.*(?:n't|'(?:s|d|ll|re|ve|m))")
+_LAST_HERE = _WORD_LAST | _WORD_FIRST | _SMALL_WORDS
+
+
+def _name_like(word):
+    word = word.casefold()
+    return len(word) > 2 and word not in _SHORT and word not in _BESIDE and not _TYPED_VERB.fullmatch(word) and not _ordinary(word)
+
+
+def _people_among(names):
+    """Ask the model about these names again, now with capital letters. Return the ones that it takes for a person."""
+    names, texts = sorted(names), []
+    for name in names:
+        name = ' '.join(word if word.casefold() in _SMALL_WORDS else word[:1].upper() + word[1:].lower() for word in name.split())
+        texts += [(before + name + after, (len(before), len(before + name))) for before, after in (('', ' called yesterday.'), ('I spoke with ', ' about it.'))]
+    with _lock:
+        answers = [any(ent.label_ == 'PERSON' and ent.start_char <= start and ent.end_char >= end for ent in doc.ents)
+                   for doc, (start, end) in _model().pipe(texts, as_tuples=True, batch_size=256)]
+    return {name for number, name in enumerate(names) if any(answers[2 * number:2 * number + 2])}
+
+
+_PAIR = re.compile(rf"(?<![\w'@/.\\-])(?=(?P<a>[^\W\d_][\w'-]*)[ ](?P<b>[^\W\d_][\w'-]*)(?![\w@/\\]|\.\w))")
+
+
+def rest_of_names(text, people, values=(), others=()):
+    """Return (start, end) of names that go on beside a found one, in small letters or odd capitals.
+
+    people holds the spans found so far. values holds the spans behind labels such as "Patient:", where a name is
+    expected, so a last name that is also a word, such as "stone", counts there too. others holds the spans of places
+    and groups, because the model takes some first names for one.
+    """
+    maybe = []  # Each with the names that the model has to take for a person first.
+    for start, end in sorted(people):
+        if '\n' in text[start:end]:
+            continue
+        first, last = start, end
+        for _ in range(2):
+            match = _NEXT.match(text, last)
+            if not match or not _name_like(match.group('w').split()[-1]):
+                break
+            last = match.end()
+        before = _PREVIOUS.search(text, max(0, first - 60), first)
+        if before and not before.group().istitle() and _name_like(before.group()):
+            first = before.start()
+        if (first, last) != (start, end):
+            maybe.append((first, last, {text[first:last]}))
+    for pair in _PAIR.finditer(text):  # The model did not see a person, or saw a place. Ask it about the two words together.
+        first, second = pair.group('a'), pair.group('b')
+        if (first[0].isupper() != second[0].isupper() and not second.isupper() and first.casefold() not in _BESIDE
+                and (first[0].isupper() or _name_like(first)) and _name_like(second)):
+            maybe.append((pair.start('a'), pair.end('b'), {f'{first} {second}'} if _name_like(first) else {first, f'{first} {second}'}))
+    sure = _people_among(set().union(*(names for _, _, names in maybe)))
+    found = [(start, end) for start, end, names in maybe if names <= sure]
+    covered = bytearray(len(text))
+    for start, end in (*people, *found, *others):
+        covered[start:end] = b'\1' * (end - start)
+    maybe = []
+    for value_start, value_end in values:
+        for piece in re.finditer(r"[^\W\d_][\w'-]*(?:[ ][^\W\d_](?:[\w'-]*|\.)){1,3}", text[value_start:value_end]):
+            start = value_start + piece.start()
+            words = [(start + word.start(), start + word.end(), word.group().casefold()) for word in re.finditer('[^ ]+', piece.group())]
+            small = [word for first, last, word in words if not all(covered[first:last])]
+            if not small or any(word in _SHORT or word in _BESIDE or word in _NOT_PEOPLE for word in small):
+                continue
+            unknown = [not _ordinary(word) for word in small]
+            if all(unknown) or len(small) < len(words) and all(new or word in _LAST_HERE for new, word in zip(unknown, small)):
+                found.append((start, start + len(piece.group())))
+            elif any(unknown):
+                maybe.append((start, start + len(piece.group()), piece.group()))
+    sure = _people_among({name for _, _, name in maybe})
+    return found + [(start, end) for start, end, name in maybe if name in sure]
+
+
 def entities(text):
     """Return (start, end, kind) of the people, places and groups in a text."""
     if len(text) > 1000000:

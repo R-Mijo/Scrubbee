@@ -68,6 +68,8 @@ independent test, and real documents are messier.
 | --- | --- |
 | Unusual first and last names together | 461 of 470 |
 | One unusual first name alone, such as "Itzel" | 16 of 50 |
+| Names in small letters or odd capitals, after a label such as "Patient:" | 240 of 256 |
+| The same in a sentence | 145 of 224 |
 | US phone numbers, with or without dashes | 360 of 360 |
 | Social Security numbers behind a label | 156 of 156 |
 | Birth dates behind a label or "born" | 96 of 96 |
@@ -87,7 +89,7 @@ A full score here means that the patterns fit these examples. It does not mean t
 - **Names of companies, hospitals and clinics.**
 - **Numbers with no word next to them**, such as a member number alone on a line, or nine digits with no label.
 - **Nicknames, initials, job titles and descriptions** that point to one person, such as "the mayor's daughter".
-- **Many unusual names in small letters**, and some names inside web addresses.
+- **Many names in small letters in a sentence**, such as "Maria brown" or "maria lopez", and some names inside web addresses.
 - **Handwriting**, and words that the text reader gets wrong in a poor scan.
 - **Languages other than English**, and phone numbers outside the US.
 

@@ -77,6 +77,24 @@ PATTERNS = [
     ('PERSON', re.compile(rf"{_LINE}(?i:sincerely|regards|best regards|kind regards|warm regards|best|thanks|thank you|respectfully|yours truly),?[ \t]*\n\s*(?P<v>{_NAME})(?=[ \t]*(?:[\n,]|$))")),
 ]
 
+# Where a form names people: the text behind "Patient:", up to the next field. It is split where one person ends.
+_VALUE = re.compile(rf"\b(?i:(?:(?:{_PERSON_WORDS}|full|first|last|middle|maiden|legal|given|family|preferred)(?:'s)?[ ]+){{0,2}}(?<!file )(?<!user )names?|(?:{_PERSON_WORDS})s?)"
+                    r"[ \t]*[:=][ \t]*\n?[ \t]*(?P<v>[^\n\r\t\x00;|:=()\[\]]{1,200})(?P<label>[:=])?")
+
+
+def name_values(text):
+    """Yield (start, end) of each value behind a label that asks for a person."""
+    for match in _VALUE.finditer(text):
+        value = match.group('v')
+        if match.group('label'):  # The last word belongs to the next field, as in "Name: Jane Doe DOB:".
+            value = value.rstrip().rpartition(' ')[0]
+        start = 0
+        for gap in re.finditer(r'[ ]*(?:[,&/]|[ ]{2,}|[.](?=[ ]|$)(?<![ ][A-Za-z][.])|\b(?:and|or)\b|$)[ ]*', value):
+            if start < gap.start():
+                yield match.start('v') + start, match.start('v') + gap.start()
+            start = max(start, gap.end())
+
+
 # What the headings of table columns and the labels on forms mean.
 _LABELS = [(category, re.compile(f'(?:{pattern})')) for category, pattern in (
     ('EMAIL', r'(?:(?:home|work|personal|contact|client|customer) )?e-?mail(?: address(?:es)?)?'),
