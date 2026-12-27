@@ -1,0 +1,60 @@
+name: Windows app
+# Builds Scrubbee.exe and tests the finished zip file. Runs only when somebody starts it by hand.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-app-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell  # The version that every Windows PC has.
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+          check-latest: true
+      - name: Build
+        run: .\scripts\build_windows.ps1
+      - name: Test the zip file like a user, with the app cut off from the network
+        run: .\scripts\test_windows.ps1 (Get-Item dist\*.zip).FullName
+      - name: Scan the app with Microsoft Defender
+        run: |
+          $Defender = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $Defender -SignatureUpdate
+          # The harmless file that every antivirus must report. It is in two pieces so that this file is not reported.
+          New-Item -ItemType Directory control | Out-Null
+          [IO.File]::WriteAllText("$PWD\control\test.com", 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-' + 'STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
+          & $Defender -Scan -ScanType 3 -File "$PWD\control" -DisableRemediation
+          if ($LASTEXITCODE -eq 0) { throw 'Defender did not report its test file, so a clean result would prove nothing.' }
+          & $Defender -Scan -ScanType 3 -File "$PWD\dist" -DisableRemediation
+          if ($LASTEXITCODE -ne 0) { throw 'Defender reported the app.' }
+          Write-Output 'ok      Defender reported its test file and found nothing in the app'
+      # A public repository offers no download: the app is not signed, and sharing it means offering the libiconv source code too.
+      - name: Offer the zip file as a download, only while this repository is private
+        if: github.event.repository.private
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Offer the extension for Claude as a download, only while this repository is private
+        if: github.event.repository.private
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.mcpb
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Explain the missing download
+        if: ${{ !github.event.repository.private }}
+        run: Write-Output '::warning::This repository is public, so the zip file was not offered as a download.'

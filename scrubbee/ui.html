@@ -1,0 +1,144 @@
+<!-- Copyright 2026 Marco Armijo (R-Mijo) SPDX-License-Identifier: Apache-2.0 -->
+<!doctype html>
+<html lang="en" translate="no"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Scrubbee · Keep the details yours</title>
+<style nonce="__NONCE__">
+:root{font-family:system-ui,sans-serif;color:#172c2a;background:#f6f5ef;--green:#1d5a42;--line:#cbd6cb;--soft:#e7efe3;--quiet:#50645b}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}main{max-width:820px;margin:auto;padding:22px 18px 60px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.brand{font-size:23px;font-weight:800;letter-spacing:-.5px;color:var(--green)}
+h1{font-size:clamp(30px,6vw,46px);letter-spacing:-1.5px;line-height:1.1;margin:30px 0 8px}h2{font-size:26px;letter-spacing:-.5px;margin:0}h2:focus{outline:none}p{line-height:1.5;margin:8px 0}.lead{font-size:18px;color:var(--quiet);margin:0 0 22px}
+button,.button{font:inherit;font-weight:650;border:0;border-radius:11px;min-height:48px;padding:12px 22px;background:var(--green);color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+button.second{background:var(--soft);color:var(--green)}button.link{background:none;color:var(--green);text-decoration:underline;padding:8px 4px;min-height:44px;font-weight:550}button.small{min-height:40px;font-size:14px;padding:8px 14px}
+button:disabled{opacity:.45;cursor:default}button:focus-visible,textarea:focus-visible,input:focus-visible,.chip:focus-visible,#preview:focus-visible{outline:3px solid #c29937;outline-offset:2px}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--soft);border-radius:14px;padding:6px;margin-top:20px}nav button{background:none;color:var(--green)}nav button[aria-selected=true]{background:#fff;box-shadow:0 1px 5px #1d3d2f26}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;margin-top:16px}
+.drop{display:block;border:2px dashed #7c9c88;border-radius:18px;background:#fff;padding:44px 20px;text-align:center}.drop.drag{background:#dcebcf}.drop b{display:block;font-size:24px;margin-bottom:14px}.drop p{color:var(--quiet);margin:14px 0 0}
+.or{text-align:center;color:var(--quiet);margin:16px 0}
+textarea{font:inherit;line-height:1.5;width:100%;min-height:120px;border:1px solid var(--line);border-radius:12px;padding:14px;background:#fff;color:inherit;resize:vertical}
+.warn{background:#fdf1cf;border-radius:11px;padding:12px 15px;margin:14px 0;font-weight:600}.error{background:#fbe3dc;border-radius:11px;padding:12px 15px;margin:14px 0;white-space:pre-wrap}.quiet{color:var(--quiet);font-size:14px}
+#preview{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;border:1px solid var(--line);border-radius:12px;padding:16px;max-height:52vh;min-height:110px;overflow:auto;background:#fcfdfb;tab-size:12}
+.chip{background:#1d5a42;color:#fff;border-radius:7px;padding:2px 8px;font-size:.88em;font-weight:600;cursor:pointer;white-space:nowrap;user-select:all;-webkit-user-select:all}.chip.on{background:#a3541a}
+#ask{position:sticky;bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#172c2a;color:#fff;border-radius:13px;padding:10px 14px;margin-top:10px}#ask span{flex:1 1 220px;overflow-wrap:anywhere}#ask button{background:#fff;color:#172c2a}#ask button.second{background:#ffffff26;color:#fff}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;align-items:center}ul{margin:8px 0;padding-left:20px}footer{margin-top:30px;font-size:13px;color:var(--quiet)}input[type=file]{font:inherit;max-width:100%}
+.field{display:block;margin:10px 0 4px;font-weight:600}input[type=password]{font:inherit;width:100%;max-width:420px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:#fff;color:inherit}.check{display:flex;gap:10px;align-items:center;margin:0 0 12px;cursor:pointer}.check input{width:20px;height:20px;flex:none}
+.hide{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:560px){.row button{flex:1 1 100%}.drop{padding:30px 14px}nav button{padding:10px 8px}}
+</style></head><body><main>
+<header><div class="brand">scrubbee</div><button class="second small" id="shutdown">Shut Down Scrubbee</button></header>
+<p class="warn" id="stopped" role="status" hidden></p>
+<nav role="tablist" aria-label="What do you want to do?"><button role="tab" id="tabHide" aria-controls="hidePage" aria-selected="true">Hide private details</button><button role="tab" id="tabBack" aria-controls="backPage" aria-selected="false">Put them back</button></nav>
+
+<section id="hidePage" role="tabpanel" aria-labelledby="tabHide">
+<div id="start"><h1>Keep the details yours.</h1><p class="warn" id="asked" hidden></p><p class="lead">Add a file. Scrubbee hides names, places, birth dates, phone numbers and other private details.</p>
+<div class="drop" id="drop"><b>Drop your file here</b><button id="choose">Choose a file</button><input class="hide" id="file" type="file" tabindex="-1" aria-label="Choose a file"><p>PDF, Word, Excel, PowerPoint, email, scan or photo</p></div>
+<p class="or">or</p><label class="hide" for="input">Paste text</label><textarea id="input" spellcheck="false" autocomplete="off" placeholder="Paste text here"></textarea><div class="row"><button id="scrub" hidden>Hide private details</button></div></div>
+<p class="error" id="error" role="alert" hidden></p>
+<div class="card" id="busy" role="status" hidden><h2>Working on it…</h2><p class="quiet">A scan takes a few seconds per page.</p></div>
+<div class="card" id="result" hidden><h2 id="count" tabindex="-1"></h2><p class="quiet" id="kinds"></p>
+<p class="warn">Read it before you share it. Scrubbee can miss things.</p>
+<p><b>Missed something?</b> Highlight it. <b>Hid too much?</b> Click it.</p>
+<div id="preview" tabindex="0" role="region" aria-label="Your clean copy"></div><button class="link" id="more" hidden>Show more</button>
+<div id="ask" role="status" hidden><span id="question"></span><button class="small" id="yes"></button><button class="second small" id="no">Cancel</button></div>
+<ul class="quiet" id="notes"></ul>
+<div class="row"><button id="send" hidden></button><button id="copy">Copy text</button><button id="download">Save file</button><button class="link" id="again">Start over</button></div><p id="done" role="status" hidden></p>
+<div class="warn" id="keybox" hidden><p>Want the real details back later? Save your key.</p>
+<label class="check"><input type="checkbox" id="lock"><span>Lock it with a password (optional)</span></label>
+<div id="lockbox" hidden><label class="field" for="pass1">Password, at least 12 characters</label><input type="password" id="pass1" autocomplete="new-password"><label class="field" for="pass2">Type it again</label><input type="password" id="pass2" autocomplete="new-password"><p>If you forget this password, nobody can open the key, including us.</p></div>
+<p class="error" id="lockError" role="alert" hidden></p><button class="small" id="map">Save my key</button><p class="quiet">The key holds the real details, so keep it private. Never send it with the clean copy. Until you close this page, you do not need it.</p></div></div>
+</section>
+
+<section id="backPage" role="tabpanel" aria-labelledby="tabBack" hidden>
+<h1>Put the details back.</h1><p class="lead">Paste what you got back, such as an answer from an AI. Scrubbee puts the real details in.</p>
+<label class="hide" for="reply">Text with hidden details</label><textarea id="reply" spellcheck="false" autocomplete="off" placeholder="Paste it here"></textarea>
+<div id="keyask" hidden><p><b>Choose the key you saved with the clean copy.</b></p><input id="mapfile" type="file" accept=".json" aria-label="Key file"><div id="unlock" hidden><label class="field" for="keypass">This key is locked. Type its password.</label><input type="password" id="keypass" autocomplete="current-password"></div></div>
+<div class="row"><button id="restore">Put the details back</button></div><p class="error" id="backError" role="alert" hidden></p>
+<div class="card" id="back" hidden><h2>Done. This has the real details in it.</h2><p class="warn">Keep this one private.</p><p class="quiet" id="missed" hidden></p><textarea readonly id="restored" spellcheck="false" autocomplete="off" aria-label="Text with the real details"></textarea><div class="row"><button id="copyRestored">Copy text</button><button class="second" id="saveRestored">Save file</button></div></div>
+</section>
+<footer><span id="where">Everything stays on this computer: no account, no internet, no history.</span> The clean copy hides details; it does not encrypt them. Anyone with your key can put them back, unless you locked it with a password. Version __VERSION__</footer>
+</main><script nonce="__NONCE__">
+const TOKEN='__TOKEN__',MAX_REQUEST=__MAX_REQUEST__,MAX_FILE=__MAX_FILE__,NAMES_AVAILABLE=__NAMES_AVAILABLE__,AI='__ASSISTANT__';
+const $=id=>document.getElementById(id),show=(id,on=true)=>{$(id).hidden=!on;};
+const PLACEHOLDER=/\[\[SCRUB:[a-f0-9]{32}:([A-Z0-9_]+):(\d+)\]\]/g,PAGE=150000;
+const KINDS={PERSON:['Name','names'],CUSTOM:['Hidden','you chose'],EMAIL:['Email','emails'],PHONE:['Phone','phone numbers'],SSN:['SSN','Social Security numbers'],MEDICARE_ID:['Medicare ID','Medicare IDs'],CREDIT_CARD:['Card','card numbers'],IPV4:['IP address','IP addresses'],API_KEY:['Password key','password keys'],PLACE:['Place','places'],ADDRESS:['Address','addresses'],BIRTH_DATE:['Birth date','birth dates'],AGE:['Age','ages'],TRAIT:['Personal','personal traits'],ID:['ID','ID numbers']};
+const one=many=>many.replace(/sses$/,'sss').replace(/s$/,'');
+let source=null,result=null,hide=[],keep=[],run=0,stopped=false,shown=0,answer=null;
+const docs=[]; // One entry per file or text prepared on this page: its key, and whether the copy left the page and the key was saved.
+let doc=null,loaded=null,locked=null; // locked is a key file that still needs its password.
+const atRisk=()=>docs.some(d=>d.shared&&!d.saved);
+window.addEventListener('beforeunload',e=>{if(atRisk())e.preventDefault();});
+async function request(route,payload){const body=new Blob([JSON.stringify(payload)]);if(body.size>MAX_REQUEST)throw Error('This is too large. Split it into smaller parts.');let response;try{response=await fetch(route,{method:'POST',headers:{'Content-Type':'application/json','X-Scrubbee-Token':TOKEN},body});}catch{throw Error('Scrubbee is not running. Save what you need from this page, then open Scrubbee again.');}const data=await response.json();if(!response.ok)throw Error(data.error||'That did not work. Try again.');return data;}
+function save(bytes,name,type='application/octet-stream'){const url=URL.createObjectURL(new Blob([bytes],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function fail(message,id='error'){$(id).textContent=message;show(id,Boolean(message));}
+function tab(back){show('hidePage',!back);show('backPage',back);$('tabHide').setAttribute('aria-selected',String(!back));$('tabBack').setAttribute('aria-selected',String(back));if(back)show('keyask',!docs.length&&!loaded);}
+$('tabHide').onclick=()=>tab(false);$('tabBack').onclick=()=>tab(true);
+
+// Adding a file or text
+async function encode(file){let bytes;try{bytes=new Uint8Array(await file.arrayBuffer());}catch{throw Error('This file could not be opened. Close it in other programs, then try again.');}let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary);}
+async function add(file){if(!file||stopped)return;home();if(file.size>MAX_FILE)return fail('This file is larger than 100 MB. Split it into smaller files.');const mine=++run;busy(true);try{const file_base64=await encode(file);if(mine!==run)return;source={filename:file.name,file_base64};}catch(error){if(mine===run){busy(false);show('start');fail(error.message);}return;}await prepare();}
+function noPasswords(){for(const id of ['pass1','pass2','keypass'])$(id).value='';}
+function noLock(){noPasswords();$('lock').checked=false;show('lockbox',false);fail('','lockError');}
+function home(){run++;noLock();source=result=doc=answer=null;hide=[];keep=[];fail('');busy(false);show('result',false);show('start');show('ask',false);show('keybox',false);show('done',false);$('file').value='';}
+function busy(on){show('busy',on);if(on){show('start',false);show('result',false);}}
+$('choose').onclick=()=>$('file').click();$('file').onchange=e=>add(e.target.files[0]);
+['dragover','drop'].forEach(kind=>window.addEventListener(kind,e=>e.preventDefault())); // A file dropped beside the box must not replace this page.
+['dragenter','dragover'].forEach(kind=>$('drop').addEventListener(kind,()=>$('drop').classList.add('drag')));
+['dragleave','drop'].forEach(kind=>$('drop').addEventListener(kind,()=>$('drop').classList.remove('drag')));
+window.addEventListener('drop',e=>{const file=e.dataTransfer&&e.dataTransfer.files[0];if(file&&!$('start').hidden&&!$('hidePage').hidden)add(file);});
+$('input').oninput=()=>show('scrub',Boolean($('input').value.trim()));
+$('scrub').onclick=()=>{const text=$('input').value;home();source={text};prepare();};
+$('again').onclick=()=>{$('input').value='';show('scrub',false);home();$('choose').focus();};
+
+// Preparing, and showing the result
+async function prepare(change){const mine=++run,before=result,place=$('preview').scrollTop;fail('');show('ask',false);if(!change)busy(true);try{const next=await request('/api/scrub',{...source,auto_names:NAMES_AVAILABLE,personal:true,custom_terms:hide,keep,vault:doc?doc.vault:null});if(mine!==run)return true;result=next;if(!doc){doc={shared:false,saved:false};docs.push(doc);}const grew=!doc.vault||Object.keys(next.vault.token_to_raw).length>Object.keys(doc.vault.token_to_raw).length;doc.vault=next.vault;if(grew)doc.saved=false;if(change){show('done',false);show('keybox',doc.shared&&!doc.saved);}busy(false);show('start',false);show('result');render();if(change)$('preview').scrollTop=place;else $('count').focus();return true;}catch(error){if(mine!==run)return true;busy(false);if(before)show('result');else show('start');fail(error.message);return false;}}
+function render(){const total=result.redactions_count;$('count').textContent=total?`${total} private detail${total===1?'':'s'} hidden`:'No private details found';
+$('kinds').textContent=Object.entries(result.counts_by_type).sort((a,b)=>b[1]-a[1]).map(([kind,count])=>`${count} ${count===1?one((KINDS[kind]||[0,kind.toLowerCase()])[1]):(KINDS[kind]||[0,kind.toLowerCase()])[1]}`).join(' · ');
+const notes=[...(NAMES_AVAILABLE?[]:['Name finding is not installed. Highlight names yourself.']),...(result.notes||[]),...(result.is_word?['This shows only the text. Open the saved Word file to check how it looks.']:[])];$('notes').replaceChildren(...notes.map(note=>{const item=document.createElement('li');item.textContent=note;return item;}));
+$('download').textContent=result.is_word?'Save Word file':'Save file';$('preview').replaceChildren();shown=0;more();}
+function more(){const text=result.scrubbed_text;let end=Math.min(shown+PAGE,text.length);if(end<text.length){const line=text.indexOf('\n',end),open=text.lastIndexOf('[[SCRUB:',end);if(line>=0&&line<end+5000)end=line+1;else if(open>shown&&open>end-90)end=open;}const part=text.slice(shown,end),bits=[];let at=0;for(const match of part.matchAll(PLACEHOLDER)){bits.push(part.slice(at,match.index),chip(match));at=match.index+match[0].length;}bits.push(part.slice(at));$('preview').append(...bits);shown=end;show('more',end<text.length);}
+function chip([token,kind,number]){const item=document.createElement('span');item.className='chip';item.textContent=`${(KINDS[kind]||['Hidden'])[0]} ${number}`;item.dataset.token=token;item.tabIndex=0;item.setAttribute('role','button');return item;}
+$('more').onclick=more;
+
+// Highlight to hide, click to show
+function ask(question,yes,action){$('question').textContent=question;$('yes').textContent=yes;show('yes',Boolean(yes));$('no').textContent=yes?'Cancel':'OK';answer=action;show('ask');}
+function closeAsk(){show('ask',false);answer=null;document.querySelectorAll('.chip.on').forEach(c=>c.classList.remove('on'));}
+$('yes').onclick=()=>{const action=answer;closeAsk();if(action)action();};$('no').onclick=closeAsk;
+const same=(a,b)=>a.toLowerCase()===b.toLowerCase(),flat=text=>text.replace(/\s+/g,' ').trim();
+const word=letter=>Boolean(letter)&&/[\p{L}\p{N}_]/u.test(letter);
+function unhide(item){closeAsk();const raw=doc.vault.token_to_raw[item.dataset.token];if(raw===undefined)return;item.classList.add('on');ask(`This is “${raw}”.`,'Show it',async()=>{const old=[hide,keep];hide=hide.filter(term=>!same(term,flat(raw)));keep=[...keep,raw];if(!await prepare(true))[hide,keep]=old;else if(result.scrubbed_text.includes(item.dataset.token))ask('This is part of something you chose to hide, so it stays hidden.');});}
+function selected(){const selection=getSelection();if(!result||selection.isCollapsed||!selection.rangeCount)return;const range=selection.getRangeAt(0).cloneRange();if(!$('preview').contains(range.commonAncestorContainer)||!flat(selection.toString()))return;
+closeAsk();if(range.cloneContents().querySelector('.chip')||range.commonAncestorContainer.parentElement.closest('.chip'))return ask('Highlight only words that you can still read.');
+let a=range.startContainer,b=range.endContainer,i=range.startOffset,j=range.endOffset;if(a.nodeType===3)while(i>0&&word(a.data[i])&&word(a.data[i-1]))i--;if(b.nodeType===3)while(j<b.data.length&&word(b.data[j-1])&&word(b.data[j]))j++;range.setStart(a,i);range.setEnd(b,j);
+const term=flat(range.toString());if(term.length>200)return ask('That is too much at once. Highlight a shorter part.');if(hide.length>=100)return ask('You have hidden 100 things by hand, which is the limit for one file.');
+ask(`Hide “${term}” everywhere?`,'Hide it',async()=>{const old=[hide,keep];hide=[...hide,term];keep=keep.filter(each=>!same(flat(each),term));if(!await prepare(true))[hide,keep]=old;else if(flat(result.scrubbed_text.replace(PLACEHOLDER,'\n')).includes(term))ask('Some of it is still showing. Highlight one line or one word at a time.');});}
+$('preview').addEventListener('click',e=>{const item=e.target.closest('.chip');if(item)unhide(item);});
+$('preview').addEventListener('keydown',e=>{const item=e.target.closest('.chip');if(item&&(e.key==='Enter'||e.key===' ')){e.preventDefault();unhide(item);}});
+document.addEventListener('mouseup',e=>{if(!e.target.closest||!e.target.closest('.chip,button'))setTimeout(selected);});document.addEventListener('keyup',e=>{if(e.shiftKey||e.key==='Shift')selected();});document.addEventListener('touchend',()=>setTimeout(selected,300));
+
+// Taking the copy out of this page
+function shared(message){doc.shared=true;$('done').textContent=message;show('done');show('keybox',!doc.saved&&Object.keys(doc.vault.token_to_raw).length>0);}
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(result.scrubbed_text);shared('Copied. You can paste it now.');}catch{fail('Your browser did not allow copying. Use Save file instead.');}};
+$('download').onclick=()=>{if(result.file_base64)save(Uint8Array.from(atob(result.file_base64),c=>c.charCodeAt(0)),result.filename);else save(result.scrubbed_text,`clean-copy-${doc.vault.session_id.slice(0,8)}.txt`,'text/plain');shared('Saved. Look in your Downloads folder.');};
+$('preview').addEventListener('copy',e=>{const selection=getSelection();if(!selection.rangeCount)return;const part=selection.getRangeAt(0).cloneContents();const inside=selection.getRangeAt(0).commonAncestorContainer;const only=(inside.nodeType===3?inside.parentElement:inside).closest('.chip');part.querySelectorAll('.chip').forEach(c=>{c.textContent=c.dataset.token;});e.clipboardData.setData('text/plain',only?only.dataset.token:part.textContent);e.preventDefault();shared('Copied. You can paste it now.');});
+if(AI){show('shutdown',false);show('send');$('send').textContent='Send to '+AI;$('copy').className=$('download').className='second';$('asked').textContent=`Nothing goes to ${AI} until you press Send.`;show('asked');$('where').textContent=`Your file and your key stay on this computer. The clean copy goes to ${AI}, over the internet, when you press Send.`;}
+$('send').onclick=async()=>{$('send').disabled=true;fail('');try{await request('/api/send',{text:result.scrubbed_text,vault:doc.vault});shared(`Sent. Go back to ${AI}. If it is still waiting, tell it “sent”.`);}catch(error){fail(error.message);}finally{$('send').disabled=false;}};
+$('lock').onchange=()=>{const on=$('lock').checked;noPasswords();fail('','lockError');show('lockbox',on);if(on)$('pass1').focus();};
+$('pass1').onkeydown=$('pass2').onkeydown=e=>{if(e.key==='Enter')$('map').click();};
+$('map').onclick=async()=>{const mine=doc,vault=doc.vault,secure=$('lock').checked;fail('','lockError');$('map').disabled=true;
+try{let key=JSON.stringify(vault,null,2);if(secure){const password=$('pass1').value;if(password!==$('pass2').value)throw Error('The two passwords are not the same. Type them again.');key=(await request('/api/key/lock',{vault,password})).key;}
+save(key,`key-for-clean-copy-${vault.session_id.slice(0,8)}.json`,'application/json');if(mine.vault===vault)mine.saved=true;if(mine!==doc)return;noLock();show('keybox',!mine.saved);$('done').textContent=secure?'Locked key saved in your Downloads folder. You need its password to put the details back later.':'Key saved in your Downloads folder. Keep it private.';show('done');
+}catch(error){if(mine===doc)fail(error.message,'lockError');}finally{$('map').disabled=false;}};
+
+// Putting the details back
+$('mapfile').onchange=async e=>{const file=e.target.files[0];if(!file)return;loaded=locked=null;$('keypass').value='';show('unlock',false);fail('','backError');try{let next;try{next=JSON.parse(await file.text());}catch{}if(!next||!next.session_id||!(next.format===1&&next.token_to_raw||next.format===2&&next.ciphertext))throw Error('This is not a Scrubbee key. Choose the file whose name starts with “key-for-clean-copy”.');if(next.format===2){locked=next;show('unlock');$('keypass').focus();return;}loaded=next;if($('reply').value.trim())$('restore').onclick();}catch(error){e.target.value='';fail(error.message,'backError');}};
+$('keypass').onkeydown=e=>{if(e.key==='Enter')$('restore').click();};
+$('restore').onclick=async()=>{fail('','backError');show('back',false);let text=$('reply').value;$('restore').disabled=true;try{if(!text.trim())throw Error('Paste the text first.');if(!text.includes('SCRUB:'))throw Error('Nothing is hidden in this text, so there is nothing to put back.');
+if(locked&&text.includes(locked.session_id)&&!docs.some(d=>d.vault.session_id===locked.session_id)){const file=locked,password=$('keypass').value;if(!password)throw Error('This key is locked. Type its password.');const opened=(await request('/api/key/unlock',{key:file,password})).vault;if(locked!==file)return;loaded=opened;locked=null;$('keypass').value='';show('unlock',false);}
+const keys=[...docs.map(d=>d.vault),...(loaded?[loaded]:[])].filter(key=>text.includes(key.session_id));if(!keys.length){show('keyask');throw Error(loaded||locked?'That key belongs to a different clean copy. Choose the one you saved with this copy.':'Choose the key you saved with this clean copy.');}
+for(const key of keys)text=(await request('/api/restore',{text,vault:key})).restored_text;$('restored').value=text;show('back');const missed=text.split('SCRUB:').length-1;show('missed',missed>0);$('missed').textContent=missed===1?'1 detail could not be put back, because its marker was changed or belongs to a different key.':`${missed} details could not be put back, because their markers were changed or belong to a different key.`;}catch(error){fail(error.message,'backError');}finally{$('restore').disabled=stopped;}};
+// The AI app sent a finished text to complete. Its answer is shown here only.
+async function incoming(){const number=(location.hash.match(/^#back=([a-f0-9]{32})$/)||[])[1];if(!AI||!number)return;tab(true);try{const next=await request('/api/incoming',{number});docs.push(...next.vaults.map(key=>({vault:key,shared:false,saved:false})));show('keyask',!next.vaults.length);$('reply').value=next.text;await $('restore').onclick();}catch(error){fail(error.message,'backError');}}
+window.addEventListener('hashchange',incoming);incoming();
+$('copyRestored').onclick=async()=>{try{await navigator.clipboard.writeText($('restored').value);$('copyRestored').textContent='Copied';setTimeout(()=>{$('copyRestored').textContent='Copy text';},1500);}catch{$('restored').select();}};
+$('saveRestored').onclick=()=>save($('restored').value,'private-with-real-details.txt','text/plain');
+
+$('shutdown').onclick=async()=>{if(atRisk()&&!confirm('You have not saved your key. Without it, the real details cannot be put back later.\n\nShut down anyway?'))return;try{await request('/api/shutdown',{});}catch(error){$('stopped').textContent=error.message;show('stopped');return;}stopped=true;run++;closeAsk();['shutdown','choose','file','input','scrub','again','restore','reply','mapfile','keypass'].forEach(id=>{$(id).disabled=true;});if(!$('busy').hidden){busy(false);show('start');}$('preview').replaceWith($('preview').cloneNode(true));$('stopped').textContent='Scrubbee is off. '+(result||atRisk()?'Save anything you still need, then close this page.':'You can close this page.')+' Open Scrubbee again to use it.';show('stopped');};
+</script></body></html>

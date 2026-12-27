@@ -1,0 +1,200 @@
+# Copyright 2026 Marco Armijo (R-Mijo)
+# SPDX-License-Identifier: Apache-2.0
+"""Optional local English PERSON recognition. No content is sent to a service."""
+from functools import lru_cache
+from importlib.metadata import PackageNotFoundError, distribution
+from importlib.util import find_spec
+from pathlib import Path
+import re
+import sys
+from threading import RLock
+
+_lock = RLock()
+# Small models sometimes call form labels people.
+LABELS = {'email', 'phone', 'address', 'patient', 'member', 'name', 'date', 'dob', 'ssn'}
+
+
+def available():
+    try:
+        distribution('en_core_web_sm')  # spaCy finds a model by its package details, not only its files.
+    except PackageNotFoundError:
+        return False
+    return find_spec('spacy') is not None and find_spec('en_core_web_sm') is not None
+
+
+@lru_cache(maxsize=1)
+def _model():
+    if not available():
+        if getattr(sys, 'frozen', False):
+            raise ValueError('Part of Scrubbee is missing. Extract the whole zip file again and keep its files together. No name scan was completed.')
+        raise ValueError('Automatic names need local setup: install Scrubbee[names] and run python -m spacy download en_core_web_sm. No name scan was completed.')
+    import spacy
+    try:
+        return spacy.load('en_core_web_sm', exclude=['parser','tagger','attribute_ruler','lemmatizer'])
+    except (OSError, ValueError) as error:
+        raise ValueError('The local English name model could not load. Reinstall the model before using automatic names.') from error
+
+
+# What the model's own labels mean here: people, places, and nationalities, religions or political groups.
+KINDS = {'PERSON': 'PERSON', 'GPE': 'PLACE', 'LOC': 'PLACE', 'FAC': 'PLACE', 'NORP': 'TRAIT'}
+# Too general to tell anybody apart.
+GENERAL = {'us', 'u.s.', 'u.s', 'usa', 'u.s.a.', 'united states', 'the united states', 'the united states of america', 'america', 'american', 'americans'}
+
+
+def person_spans(text):
+    return [(start, end) for start, end, kind in entities(text) if kind == 'PERSON']
+
+
+# The model knows common names best. The part below finds what it misses: capitalized words side by side of
+# which at least one is not in an English dictionary, such as "Promise Quillstead". It runs without any list
+# of people's names, so it works the same for names from anywhere.
+_SMALL = "(?:de la|de las|de los|van der|van den|van de|von der|van|von|der|den|de|da|dos|das|di|del|della|du|la|le|bin|ibn|al|el|ter|ten)"
+_CAPITAL = r"(?=[^\W\d_])(?-i:(?![a-z\u00df-\u00f6\u00f8-\u00ff]))[^\W\d_][^\W\d_'-]{0,40}(?:['-][^\W\d_]{1,40}){0,3}"
+_RUN = re.compile(rf"(?<![\w'@/.\\-]){_CAPITAL}(?:[ ](?:[^\W\d_]\.(?=[ ])|(?:{_SMALL}[ ])?{_CAPITAL})){{0,5}}(?![\w@/\\]|-\w|\.\w|[(]\w*[)]?;)")
+_WHOLE_NAME = re.compile(r"(?:Mc|Mac|Mhic|O'|D'|L'|Al-|El-|De|Di|Du|La|Le|Van|Von|Fitz|St)?[^\W\d_][^\W\d_A-Z]*")
+# Companies, products and new words that no dictionary of this age has.
+_KNOWN = frozenset('''
+    acer adidas adobe airbnb amazon android asus audi azure bing bluetooth bmw boeing buick cadillac canva cessna chevrolet chevy chrome chromebook chrysler cisco
+    citibank comcast costco dropbox ebay epson etsy excel expedia facebook fedex firefox fitbit garmin geico github gmail google honda hulu hyundai ibm ikea infiniti
+    instagram intel intuit ipad iphone kindle kleenex kubernetes lego lenovo lexus linkedin linux logitech macbook mastercard mazda medicaid medicare
+    microsoft mitsubishi mozilla netflix nike nikon nintendo nissan nvidia onedrive oracle outlook paypal pdf pepsi pinterest playstation porsche
+    powerpoint python quickbooks reddit roku safari salesforce samsung sharepoint shopify siemens skype slack snapchat sony spotify starbucks
+    subaru tesla tiktok toshiba toyota trello twitter uber ubuntu unix venmo verizon visa volkswagen volvo walgreens walmart whatsapp wikipedia windows
+    wordpress xbox xerox yahoo yelp youtube zillow
+    addon admin app autofill backend blogs carpool changelog checkbox copay copays coworking covid crowdfunding datacenter dataset datasets devops dropdown
+    ebook ecommerce emails emoji fintech freelancers frontend fulltime homeowners hostname influencer infographic inkjet inbox livestream login logins logout
+    malware multifamily nondisclosure nonprofits offboarding offline onboarding outsourcing permalink phishing plugin plugins podcasts preapproval reimbursable
+    repo roadmap runtime screenshot screenshots selfie smartphone smartwatch spreadsheets startups subcontractors takeaways telehealth telework timesheet
+    timesheets toolbar traceback upsell username usernames vape webinar webinars websites whiteboard widgets wildcard workflows'''.split())
+# After a name, these say that it belongs to a company, a place or a thing.
+_NOT_PEOPLE = frozenset('''
+    academy act agency airlines airport api apis apartments app association authority avenue bank bar beach blog blvd boulevard bridge building cafe center centre
+    chapel church city clinic club co code college company consulting corp corporation council county court creek database department dental deli district documentation
+    drive edition elementary engine enterprise enterprises file files font foundation framework fund gmbh group guide guidelines heights highway hills holdings hospital
+    hotel inc incorporated industries inn institute insurance island journal kit lab laboratories labs lake lane library llc llp logistics ltd magazine mall manual
+    market mg ml module motors mountain museum news organization park parkway partners pharmacy pizza place plaza plc podcast press products protocol railway
+    realty reference repository resort restaurant river road roofing salon school server services shop software solutions square stadium station store street
+    studio studios supply syndrome system systems tablet tablets technologies technology test theater theatre times tower towers township trail trust tutorial
+    union university valley village way'''.split())
+_PLACES = frozenset({'san', 'santa', 'los', 'las', 'fort', 'port', 'lake', 'mount', 'monte', 'puerto', 'rio'})
+# May stand at either end of a name in a title or at the start of a sentence, and is not part of it.
+_BESIDE = frozenset('''
+    about access add after all also and announcing any appendix are as ask asked at attn before both but by call called cc chapter contact deliver did do does draft during each
+    either email emailed enclosed every example figure find first follow for forward from get give given had has have hello her here hi hiring his how if in invite
+    is it its join just last left let like likewise meet meeting message miss mr mrs ms mx dr prof rev my neither new next no nor not note notify of on one only open or other our page pay
+    paid per please print re read remind reply report see sees send sent she he so some speak step such tell thank thanks that the their then there these they this those
+    to today tomorrow two under update upon use using via visit was we welcome were what when where which while who whose why will with without write yes yesterday you your
+    account address addendum agreement appointment assessment authorization balance benefits bill billing biography birthday case certificate chart claim client complaint
+    contract customer decision deposition discharge employee estimate evaluation exhibit family form guardian history id interview invoice lease letter ltr manager
+    medical member memo mortgage notes notice obituary order patient payment personnel photo policy profile progress proposal receipt record records referral refund release
+    renewal request resident resume review signature signed statement student summary supervisor tenant testimony transcript trial visit
+    january february march april may june july august september october november december monday tuesday wednesday thursday friday saturday sunday'''.split())
+# First and last names that are also everyday words. Only one of each together counts: Summer Rivers, but not Summer Sale.
+_WORD_FIRST = frozenset('''
+    amber angel april art ash autumn basil bill blossom brandy bud buddy candy carol chance charity chase chastity cherry christian clay cliff colt coral cricket
+    crystal daisy dale dawn dean destiny drew earl eve faith fern flint flora forest forrest frank gene genesis ginger glen grace grant guy happy harmony harry hazel
+    heath heather heaven holly honor hope hunter iris ivory ivy jack jade jasmine jewel joy june justice king lance laurel liberty lily major mark marsh mason may melody
+    mercy merry miles misty myrtle nick noble olive opal pat patience pearl penny pepper piper poppy precious prince princess promise prudence queen rain randy raven
+    ray reed rich river rob robin rocky rose rowan royal ruby rusty saffron sage sandy scarlet scout serenity sierra skip sky sonny stormy sue summer sunny tad temperance
+    tiffany trace trinity trip unity victor viola violet ward wade will willow winter woody wren'''.split())
+_WORD_LAST = frozenset('''
+    abbot archer bacon bailey baker banks barber barker barrow beach bean beck bell berry best birch bird bishop black blank bliss bloom bolt bond booker booth bowman
+    boyd branch bridges brook brooks brown buck burns bush butcher butler carpenter carter case cash castle chambers chase cherry church clay cook cooper crane cross
+    dale day dean decker diamond dove downs drake draper dyer east english farmer farrow field fields finch fish fisher flood flowers ford forest foster fountain fowler
+    fox france freeman french friend frost fuller gamble garland garner gates glass glover gold good goodman grace grant graves gray green greene grey griffin gross
+    hale hall hammer hammond hand hardy hare harper hart hawk hawkins hayes head heath hedges hill hills holiday holland hood hooks hope hunt hunter jewel jordan joy judge
+    keen key keys king kitchen knight knights lamb land lane law lawless leaf little lock london long love low lowe lynch major mann marks marsh marshall mason masters
+    may mayor meadows mercer merchant miller mills minor money moody moon moore moss nail newman noble north oaks page pace painter palmer park parker parks parish
+    peacock penny perch pickle pike piper poole pope porter post potter pound powder power powers pratt price prince pruitt quick rains ray read redman reed rhodes rice rich
+    rider rivers roach robin roe roots rose rush sage sands savage sawyer self sharp sheets shepherd shields short silver singer singleton skinner slaughter small smart
+    smith snow spears spring sparks star steel stern stone storm street strong summer summers swan sweet swift tanner taylor temple thorn thorne tinker towns turner
+    underwood vale vine wade walker wall walls ward ware washington waters weaver webb webster weeks wells west whale wheeler white wild wilder winter winters wise wolf
+    wood woods wren wright young'''.split())
+# One unusual word alone may be a product or a town, so it counts only where the sentence speaks of a person.
+_DOES = ('(?:said|says|told|tells|asked|asks|called|calls|wrote|writes|spoke|speaks|replied|answered|agreed|agrees|apologized|complained|explained|emailed|texted|phoned|signed|visited'
+         '|arrived|lives|lived|moved|resigned|retired|married|died|thinks|believes|wants|wanted|forgot|remembers|remembered|prefers|refused|refuses|promised|admitted|denied|confirmed'
+         '|declined|smiled|cried|laughed|graduated|testified)')
+_ASIDE = r"(?:(?:also|already|never|then|later|has|had|will|just|still|recently|and I|and we)[ ])?"
+_ALONE = re.compile(rf"(?<![\w'@/.\\-])(?P<a>{_CAPITAL})(?=[ ]{_ASIDE}{_DOES}\b|,[ ](?:who|whom|whose|aged?|\d{{1,3}},)[ ])"
+                    rf"|\b(?i:told|tell|asked|ask|met|helped|invited|hired|fired|thanked|contacted|emailed|texted|remind|reminded|thanks to|thank you|married to|named|speak (?:to|with)|spoke (?:to|with)"
+                    rf"|talked (?:to|with))[ ](?P<b>{_CAPITAL})(?![\w@/\\]|-\w|\.\w|[ ](?-i:[A-Z]))")
+_ENDINGS = (("'s", ''), ('s', ''), ('es', ''), ('ies', 'y'), ('ing', ''), ('ing', 'e'), ('ed', ''), ('ed', 'e'), ('d', ''), ('er', ''), ('er', 'e'), ('est', ''),
+            ('ly', ''), ('ness', ''), ('iness', 'y'), ('less', ''), ('able', ''), ('ization', 'ize'), ('ization', ''), ('ize', ''))
+_PREFIXES = ('un', 're', 'non', 'pre', 'sub', 'co', 'over', 'under', 'multi', 'anti', 'inter', 'mis', 'semi')
+
+
+@lru_cache(maxsize=1)
+def _dictionary():
+    """The English words that come with the name model (from WordNet), in lower case."""
+    import en_core_web_sm
+    from spacy.lookups import Lookups
+    folder = next(Path(en_core_web_sm.__file__).parent.glob('en_core_web_sm-*'))
+    lookups = Lookups().from_bytes((folder / 'lemmatizer' / 'lookups' / 'lookups.bin').read_bytes())
+    words = set(_model().Defaults.stop_words)
+    for table in ('lemma_index', 'lemma_exc'):
+        for entries in lookups.get_table(table).values():
+            words.update(entries)
+    return frozenset(words)
+
+
+@lru_cache(maxsize=50000)
+def _ordinary(word):
+    """True for an English word in any common form, a company everyone knows, or an abbreviation."""
+    if '-' in word:
+        return all(len(part) < 4 and part.islower() or _ordinary(part) for part in word.split('-') if part)
+    word, words = word.casefold(), _dictionary()
+    if word in words or word in _KNOWN or len(word) < 2:
+        return True
+    bases = {word[:-len(old)] + new for old, new in _ENDINGS if word.endswith(old) and len(word) - len(old) > 2}
+    bases |= {base[:-1] for base in bases if len(base) > 3 and base[-1] == base[-2]}  # shipping, shipp, ship
+    if any(base in words or base in _KNOWN for base in bases):
+        return True
+    return any(word.startswith(prefix) and len(word) - len(prefix) > 3 and (word[len(prefix):] in words) for prefix in _PREFIXES)
+
+
+def unusual_names(text):
+    """Return (start, end) of names that the model may not know."""
+    found = []
+    for run in _RUN.finditer(text):
+        words = [(run.start() + word.start(), run.start() + word.end(), word.group()) for word in re.finditer(r'[^ ]+', run.group())]
+        while words and words[0][2].casefold() in _BESIDE:
+            words.pop(0)
+        while words and words[-1][2].casefold().removesuffix("'s") in _BESIDE:
+            words.pop()
+        if len(words) < 2 or words[-1][2].casefold() in _NOT_PEOPLE or words[0][2].casefold() in _KNOWN | _PLACES:
+            continue
+        upper = all(word.isupper() for _, _, word in words)
+        unknown = [word for _, _, word in words if len(word) > 2 and word[0].isupper() and not _ordinary(word)]
+        if any(not upper and (word.isupper() and len(word) > 1 or word[0].isupper() and not all(_WHOLE_NAME.fullmatch(part) for part in word.split('-')))
+               for _, _, word in words if not word.endswith('.')):
+            continue  # Abbreviations and names of programs, such as GPU or PowerShell.
+        both = [word.casefold() for _, _, word in words if not word.endswith('.')]
+        if (any(len(word) > 4 or not upper for word in unknown)
+                or len(both) == 2 and both[0] != both[1] and both[0] in _WORD_FIRST and both[1] in _WORD_LAST):
+            found.append((words[0][0], words[-1][1]))
+    for match in _ALONE.finditer(text):
+        word = match.group(match.lastgroup)
+        if len(word) > 2 and not word.isupper() and word.casefold() not in _BESIDE and _WHOLE_NAME.fullmatch(word) and not _ordinary(word):
+            found.append(match.span(match.lastgroup))
+    return found
+
+
+def entities(text):
+    """Return (start, end, kind) of the people, places and groups in a text."""
+    if len(text) > 1000000:
+        raise ValueError('Automatic name detection supports at most 1,000,000 characters per text block. Split this content before processing.')
+    spans = set()
+    with _lock:
+        model = _model()
+        # Overlap avoids dropping names cut by a processing boundary.
+        for start in range(0, len(text), 49000):
+            doc = model(text[start:start+50000])
+            for ent in doc.ents:
+                kind = KINDS.get(ent.label_)
+                if not kind or ent.text.strip().casefold() in GENERAL:
+                    continue
+                # Preserve these labels only when immediately followed by a colon.
+                if ent.text.strip().casefold() in LABELS and text[start+ent.end_char:].lstrip().startswith(':'):
+                    continue
+                spans.add((start+ent.start_char,start+ent.end_char,kind))
+    return sorted(spans)

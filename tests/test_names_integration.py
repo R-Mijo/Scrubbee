@@ -1,0 +1,81 @@
+# Copyright 2026 Marco Armijo (R-Mijo)
+# SPDX-License-Identifier: Apache-2.0
+from io import BytesIO
+import re
+import time
+import unittest
+import zipfile
+from scrubbee.names import available, unusual_names
+from scrubbee.core import scrub_text, scrub_bytes, restore_text
+
+@unittest.skipUnless(available(), 'Optional local English model is not installed')
+class LocalModelTests(unittest.TestCase):
+    def test_real_names_and_roundtrip(self):
+        text='Jane Smith spoke with Michael Johnson. Email: jane@example.invalid.'
+        result=scrub_text(text,auto_names=True)
+        self.assertNotIn('Jane Smith',result.scrubbed_text)
+        self.assertNotIn('Michael Johnson',result.scrubbed_text)
+        self.assertIn('Email:',result.scrubbed_text)
+        self.assertEqual(result.counts_by_type['PERSON'],2)
+        self.assertEqual(restore_text(result.scrubbed_text,result.vault),text)
+    def test_real_names_across_word_runs(self):
+        stream=BytesIO()
+        with zipfile.ZipFile(stream,'w') as archive:
+            archive.writestr('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+            archive.writestr('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Jane </w:t></w:r><w:r><w:t>Smith spoke with Michael Johnson.</w:t></w:r></w:p></w:body></w:document>')
+        output,report,vault=scrub_bytes('sample.docx',stream.getvalue(),auto_names=True)
+        with zipfile.ZipFile(BytesIO(output)) as archive:
+            xml=archive.read('word/document.xml')
+        self.assertNotIn(b'Jane',xml)
+        self.assertNotIn(b'Michael',xml)
+        self.assertEqual(report['counts_by_type']['PERSON'],2)
+
+
+@unittest.skipUnless(available(), 'Optional local English model is not installed')
+class UnusualNamesTests(unittest.TestCase):
+    """Names that the model does not know. All are made up."""
+    def left(self,text,**settings):
+        result=scrub_text(text,auto_names=True,personal=True,**settings)
+        self.assertEqual(restore_text(result.scrubbed_text,result.vault),text)
+        return re.sub(r'\[\[SCRUB.*?\]\]','_',result.scrubbed_text)
+    def test_unusual_names_in_a_word_file(self):
+        """Promise Quillstead and Thornwick Mauvrel were missed, and one name is split by bold text."""
+        W='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+        run=lambda text,style='':f'<w:r>{style}<w:t xml:space="preserve">{text}</w:t></w:r>'
+        body=('<w:p>'+run('Jane ','<w:rPr><w:b/></w:rPr>')+run('Smith spoke with Michael Johnson about the renewal. Also wanted to add a Promise Quillstead, '
+              'Brynlee Harlow Zanterovane and a Thornwick Mauvrel to the mix.')+'<w:del w:id="1" w:author="x"><w:r><w:delText> SECRET ONE</w:delText></w:r></w:del></w:p>'
+              '<w:p>'+run('Promise will call. The contract review is on Friday.')+'</w:p>')
+        stream=BytesIO()
+        with zipfile.ZipFile(stream,'w') as archive:
+            archive.writestr('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+            archive.writestr('word/document.xml',f'<w:document xmlns:w="{W}"><w:body>{body}</w:body></w:document>')
+        output,report,vault=scrub_bytes('test.docx',stream.getvalue(),auto_names=True,personal=True)
+        with zipfile.ZipFile(BytesIO(output)) as archive:
+            xml=archive.read('word/document.xml').decode()
+        for word in 'Jane Smith Michael Johnson Promise Quillstead Brynlee Harlow Zanterovane Thornwick Mauvrel SECRET'.split():
+            self.assertNotIn(word,xml)
+        self.assertIn('The contract review is on Friday.',xml)
+        self.assertTrue({'Jane Smith','Michael Johnson','Promise Quillstead','Brynlee Harlow Zanterovane','Thornwick Mauvrel'}<=set(vault.token_to_raw.values()))
+    def test_names_of_many_kinds(self):
+        for name in ('Promise Quillstead','Peregrine Featherstonhaugh','Summer Rivers','Faith Banks','Amara Whitlock-Dunne','Jean-Luc Barrineau','Łukasz Wójtowicz',
+                     'Siân Prŷs','Kwabena Asante','Priyanka Venkataraghavan','Maria de la Fuente',"Fiona O'Shaughnessy",'Lucas MacGillivray','Dana K. Vossberg','PROMISE QUILLSTEAD'):
+            for text in ('Also wanted to add a {} to the mix.','The claim filed by {} was approved.','- {}'):
+                with self.subTest(name=name,text=text):
+                    self.assertEqual(self.left(text.format(name)),text.format('_'))
+    def test_words_beside_a_name_stay(self):
+        self.assertEqual(self.left('Call Zebulon Quackenbush Tuesday.'),'Call _ Tuesday.')
+        self.assertEqual(self.left('Promise Quillstead Lease Agreement'),'_ Lease Agreement')
+        self.assertEqual(self.left('We told Saoirse that Braxtynn moved.'),'We told _ that _ moved.')
+    def test_ordinary_capitals_are_not_names(self):
+        text=('Quarterly Sales Review. The Blue Ridge Consulting team asked for the Master Service Agreement. The Human Resources Department will post a Benefits Summary. '
+              'A Precious Metals report and a Used Car Listing are attached. The Honda Civic needs work. Open Microsoft Excel, then Print Preview. The Fair Housing Act applies. '
+              'Virtualization-based Security and the Online Login page changed. The Summer Sale and the Grant Application are ready. Azure DevOps and GitHub Actions are set up. '
+              'Security Deposit, First Month Rent and Pet Fee are due. Coworking Space Stipend. Kowalski Medical Center. We asked Zapier about it.')
+        found=unusual_names(text)
+        self.assertEqual([text[start:end] for start,end in found],['Zapier'])  # Reads like a person there. A click shows it again.
+        self.assertEqual(self.left('Promise Quillstead Lease Agreement',keep=['Promise Quillstead']),'Promise Quillstead Lease Agreement')
+    def test_long_unbroken_text_is_fast(self):
+        for text in ('A'*200000,'Ab '*70000,'Aa-'*70000,'Zq Zx '*30000,"O'"*90000):
+            started=time.monotonic()
+            unusual_names(text)
+            self.assertLess(time.monotonic()-started,3)
