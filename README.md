@@ -2,13 +2,7 @@
 
 # Scrubbee
 
-**The Digital Disguise**
-
-Hide private details in a document before you share it, on your own computer.
-
-Scrubbee is a small, free redaction helper for people who handle sensitive documents, such as healthcare, insurance and legal teams.
-It finds names, numbers and addresses, replaces them with placeholders, and shows you the result. You check it, then share the clean
-copy. When a reply comes back, Scrubbee can put the real details back in.
+"The Digital Disguise" - A local privacy shield that masks names, numbers, and personal details (PHI) before text is sent to cloud AI tools like ChatGPT, then can restore details locally your real data on your device.
 
 > **Human review is required.** Scrubbee misses things; the numbers are below. It is not a compliance tool, it has not been certified
 > or independently tested, and using it does not make a document anonymous. Read every clean copy before you share it.
