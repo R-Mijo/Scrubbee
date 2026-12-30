@@ -2,7 +2,7 @@
 
 # Scrubbee
 
-"The Digital Disguise" - A local privacy shield that masks names, numbers, and personal details (PHI) before text is sent to cloud AI tools like ChatGPT, then can restore details locally your real data on your device.
+"The Digital Disguise" - A local privacy shield that masks names, numbers, and personal details before text is sent to cloud AI tools like ChatGPT, then restores them on your own device.
 
 > **Human review is required.** Scrubbee misses things; the numbers are below. It is not a compliance tool, it has not been certified
 > or independently tested, and using it does not make a document anonymous. Read every clean copy before you share it.
