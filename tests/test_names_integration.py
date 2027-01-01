@@ -97,6 +97,14 @@ class UnusualNamesTests(unittest.TestCase):
             for text in clues:
                 with self.subTest(name=name,text=text):
                     self.assertNotRegex(self.left(text.format(name)),'(?i)'+'|'.join(name.split()))
+    def test_first_names_from_the_list(self):
+        for text,expected in (('The file for Itzel is missing.','The file for _ is missing.'),('payment for muhammed alabaxter posted today.','payment for _ posted today.'),
+                              ('phoenix dunleavy was seen on monday.','_ was seen on monday.'),('Mr. heavenly buttersworth called.','Mr. _ called.')):
+            with self.subTest(text=text):
+                self.assertEqual(self.left(text),expected)
+        for text in ('The phoenix rose again.','we hope everything is fine','His patience paid off.','a major update is ready'):
+            with self.subTest(text=text):
+                self.assertEqual(self.left(text),text)
     def test_a_form_that_asks_for_a_name(self):
         for name in ('muhammed','alabaxter','phoenix larkspur'):  # One word, or everyday words.
             for text in ('First name: {}\nState: open','last name: {}','Name: {}\nSeen today.','Patient name: {}, room 4'):

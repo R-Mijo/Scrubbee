@@ -38,4 +38,4 @@ version = {attr = "scrubbee.__version__"}
 include = ["scrubbee*"]
 
 [tool.setuptools.package-data]
-scrubbee = ["ui.html", "ocr/*"]
+scrubbee = ["ui.html", "first_names.txt", "ocr/*"]

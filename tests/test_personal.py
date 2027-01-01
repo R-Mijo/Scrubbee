@@ -96,7 +96,7 @@ class PersonalTests(unittest.TestCase):
     def test_the_model_finds_places_too(self):
         text = 'Ana flew from Tucson. Tucson is hot.'
         with (patch('scrubbee.names.entities', return_value=[(0, 3, 'PERSON'), (14, 20, 'PLACE')]),
-              patch('scrubbee.names.rest_of_names', return_value=[])):  # This one needs the model's dictionary.
+              patch('scrubbee.names.unusual_names', return_value=[]), patch('scrubbee.names.rest_of_names', return_value=[])):  # These need the model's dictionary.
             self.assertEqual(clean(text, auto_names=True), '<PERSON> flew from <PLACE>. <PLACE> is hot.')
 
 

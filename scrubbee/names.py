@@ -56,8 +56,8 @@ _RUN = re.compile(rf"(?<![\w'@/.\\-]){_CAPITAL}(?:[ ](?:[^\W\d_]\.(?=[ ])|(?:{_S
 _WHOLE_NAME = re.compile(r"(?:Mc|Mac|Mhic|O'|D'|L'|Al-|El-|De|Di|Du|La|Le|Van|Von|Fitz|St)?[^\W\d_][^\W\d_A-Z]*")
 # Companies, products and new words that no dictionary of this age has.
 _KNOWN = frozenset('''
-    acer adidas adobe airbnb amazon android asus audi azure bing bluetooth bmw boeing buick cadillac canva cessna chevrolet chevy chrome chromebook chrysler cisco
-    citibank comcast costco dropbox ebay epson etsy excel expedia facebook fedex firefox fitbit garmin geico github gmail google honda hulu hyundai ibm ikea infiniti
+    acer adidas adobe airbnb amazon android asus audi azure bing bluetooth bmw boeing buick cadillac camry canva cessna chevrolet chevy chrome chromebook chrysler cisco
+    citibank comcast conda costco dropbox ebay epson etsy excel expedia facebook fedex firefox fitbit garmin geico github gmail google honda hulu hyundai ibm ikea infiniti
     instagram intel intuit ipad iphone kindle kleenex kubernetes lego lenovo lexus linkedin linux logitech macbook mastercard mazda medicaid medicare
     microsoft mitsubishi mozilla netflix nike nikon nintendo nissan nvidia onedrive oracle outlook paypal pdf pepsi pinterest playstation porsche
     powerpoint python quickbooks reddit roku safari salesforce samsung sharepoint shopify siemens skype slack snapchat sony spotify starbucks
@@ -120,6 +120,7 @@ _ASIDE = r"(?:(?:also|already|never|then|later|has|had|will|just|still|recently|
 _ALONE = re.compile(rf"(?<![\w'@/.\\-])(?P<a>{_CAPITAL})(?=[ ]{_ASIDE}{_DOES}\b|,[ ](?:who|whom|whose|aged?|\d{{1,3}},)[ ])"
                     rf"|\b(?i:told|tell|asked|ask|met|helped|invited|hired|fired|thanked|contacted|emailed|texted|remind|reminded|thanks to|thank you|married to|named|speak (?:to|with)|spoke (?:to|with)"
                     rf"|talked (?:to|with))[ ](?P<b>{_CAPITAL})(?![\w@/\\]|-\w|\.\w|[ ](?-i:[A-Z]))")
+_ONE = re.compile(rf"(?<![\w'@/.\\-]){_CAPITAL}(?![\w@/\\]|-\w|\.\w|[(]\w*[)]?;)")
 _ENDINGS = (("'s", ''), ('s', ''), ('es', ''), ('ies', 'y'), ('ing', ''), ('ing', 'e'), ('ed', ''), ('ed', 'e'), ('d', ''), ('er', ''), ('er', 'e'), ('est', ''),
             ('ly', ''), ('ness', ''), ('iness', 'y'), ('less', ''), ('able', ''), ('ization', 'ize'), ('ization', ''), ('ize', ''))
 _PREFIXES = ('un', 're', 'non', 'pre', 'sub', 'co', 'over', 'under', 'multi', 'anti', 'inter', 'mis', 'semi')
@@ -137,6 +138,12 @@ def _dictionary():
         for entries in lookups.get_table(table).values():
             words.update(entries)
     return frozenset(words)
+
+
+@lru_cache(maxsize=1)
+def _first_names():
+    """First names given to children in the United States (see scripts/build_first_names.py), in lower case."""
+    return frozenset((Path(__file__).parent / 'first_names.txt').read_text(encoding='ascii').split())
 
 
 @lru_cache(maxsize=50000)
@@ -178,6 +185,10 @@ def unusual_names(text):
         word = match.group(match.lastgroup)
         if len(word) > 2 and not word.isupper() and word.casefold() not in _BESIDE and _WHOLE_NAME.fullmatch(word) and not _ordinary(word):
             found.append(match.span(match.lastgroup))
+    for match in _ONE.finditer(text):  # One word with a capital letter that is a first name, and in no dictionary.
+        word = match.group()
+        if not word.isupper() and word.casefold() in _first_names() and word.casefold() not in _BESIDE | _KNOWN | _PLACES and not _ordinary(word):
+            found.append(match.span())
     return found
 
 
@@ -233,6 +244,9 @@ _NAME_FIELD = re.compile(rf"(?:\A|(?<=[\n\x00;|,.(]))[ \t]*(?:(?:{_PERSON_WORDS}
 _NO_FIELD = _BESIDE | _SHORT | _NOT_PEOPLE | frozenset('''
     above anonymous applicable available below blank confidential declined field hidden illegible missing na nil none null omitted pending private provided redacted required
     same signature unclear unknown unnamed unreadable unsure withheld'''.split())
+
+
+_SMALL_PAIR = re.compile(rf"(?<![\w'@/.\\-])(?=(?P<a>[^\W\d_A-Z][^\W\d_A-Z]{{2,20}})[ ](?P<b>(?:{_SMALL}[ ])?[^\W\d_A-Z](?-i:[^\W\d_A-Z]|['-])*)(?![\w@/\\]|\.\w))")
 
 
 def _cued(text):
@@ -316,7 +330,8 @@ def rest_of_names(text, people, values=(), others=()):
             if not any(text[first].isupper() for first, _, _ in words):
                 # Typed with no capital letter. Such a name begins and ends with words that are in no dictionary, or that the model
                 # or the lists above know as names.
-                sets.append({word for word in (words[0][2], words[-1][2]) if word in small and word not in _LAST_HERE and _ordinary(word)})
+                sets.append({word for number, word in ((0, words[0][2]), (-1, words[-1][2])) if word in small and word not in _LAST_HERE and _ordinary(word)
+                             and (number or word not in _first_names())})
             elif cued:
                 continue  # Names with capital letters are found without these cues.
             elif len(small) < len(words) and all(not _ordinary(word) or word in _LAST_HERE for word in small):
@@ -331,6 +346,9 @@ def rest_of_names(text, people, values=(), others=()):
             consider([(value_start + piece.start(), value_start + piece.end())])
     for choices in _cued(text):
         consider(choices, cued=True)
+    for match in _SMALL_PAIR.finditer(text):  # With no clue beside it, the first word has to be a first name, and the last one in no dictionary.
+        if match.group('a') in _first_names() and _name_like(match.group('b').split()[-1]) and not any(covered[match.start('a'):match.end('b')]):
+            found.append((match.start('a'), match.end('b')))
     for match in _NAME_FIELD.finditer(text):
         if not _NO_FIELD & set(match.group('v').casefold().split()) and not any(letter.isupper() for letter in match.group('v')):
             found.append(match.span('v'))

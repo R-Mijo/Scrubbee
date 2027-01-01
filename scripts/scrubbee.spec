@@ -42,7 +42,7 @@ a = Analysis(
     [str(ROOT / 'scripts' / 'scrubbee_app.py'), str(ROOT / 'scrubbee_cli.py')],
     pathex=[str(ROOT)],
     binaries=libraries,
-    datas=[(str(ROOT / 'scrubbee' / 'ui.html'), 'scrubbee'), (str(ROOT / 'scrubbee' / 'ocr'), 'scrubbee/ocr'), *data, *collect_data_files('en_core_web_sm'), *details],
+    datas=[(str(ROOT / 'scrubbee' / 'ui.html'), 'scrubbee'), (str(ROOT / 'scrubbee' / 'first_names.txt'), 'scrubbee'), (str(ROOT / 'scrubbee' / 'ocr'), 'scrubbee/ocr'), *data, *collect_data_files('en_core_web_sm'), *details],
     hiddenimports=[module for name in FROM_COMPILED_FILES + BY_NAME for module in collect_submodules(name, filter=is_needed)],
     excludes=[*WITHOUT_TESTS, 'tkinter', 'setuptools', 'pkg_resources', 'pip'],
 )

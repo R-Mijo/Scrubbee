@@ -3,3 +3,6 @@ Copyright 2026 Marco Armijo (R-Mijo)
 
 This product includes the English text recognition model of the Tesseract project (scrubbee/ocr/eng.traineddata),
 unchanged, from https://github.com/tesseract-ocr/tessdata_fast, release 4.1.0, under the Apache License, Version 2.0.
+
+The first names in scrubbee/first_names.txt come from the national baby names data of the United States Social Security
+Administration, as of March 1, 2026. The list holds first names only. The agency does not endorse this product.
