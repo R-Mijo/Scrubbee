@@ -69,7 +69,7 @@ independent test, and real documents are messier.
 | Unusual first and last names together | 461 of 470 |
 | One unusual first name alone, such as "Itzel" | 16 of 50 |
 | Names in small letters or odd capitals, after a label such as "Patient:" | 240 of 256 |
-| The same in a sentence | 145 of 224 |
+| The same in a sentence | 148 of 224 |
 | US phone numbers, with or without dashes | 360 of 360 |
 | Social Security numbers behind a label | 156 of 156 |
 | Birth dates behind a label or "born" | 96 of 96 |

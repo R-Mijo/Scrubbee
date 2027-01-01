@@ -92,11 +92,19 @@ class UnusualNamesTests(unittest.TestCase):
     def test_names_beside_clue_words(self):
         """The words around these names say that a person is meant, even with no capital letter."""
         clues=('Name: {}','Patient: {}','Member: {}','Client: {}','Dear {},','dear {},','Mr. {} called.','ms. {} called.','Dr. {} will see you.','saw dr {} on tuesday',
-               '{}, DOB 4/12/1961','{}\nDOB: 04/12/1961','{} 602-555-0142','{} cell (602) 555-0142','{} <someone@example.com>')
+               'We spoke with {} about the bill.','We met with {} on Monday.','Yesterday {} asked for a refund.','{}, DOB 4/12/1961','{}\nDOB: 04/12/1961','{} 602-555-0142','{} cell (602) 555-0142','{} <someone@example.com>')
         for name in ('Precious Alabaxter','Muhammed Chevy Chewy Jones','precious alabaxter','muhammed chevy chewy jones','maria jones'):
             for text in clues:
                 with self.subTest(name=name,text=text):
                     self.assertNotRegex(self.left(text.format(name)),'(?i)'+'|'.join(name.split()))
+    def test_a_form_that_asks_for_a_name(self):
+        for name in ('muhammed','alabaxter','phoenix larkspur'):  # One word, or everyday words.
+            for text in ('First name: {}\nState: open','last name: {}','Name: {}\nSeen today.','Patient name: {}, room 4'):
+                with self.subTest(name=name,text=text):
+                    self.assertNotIn(name,self.left(text.format(name)))
+        for text in ('name: unknown','Name: not provided','Name: illegible','company name: acme plumbing','product name: blue widget','file name: quarterly report','user name: admin'):
+            with self.subTest(text=text):
+                self.assertEqual(self.left(text),text)
     def test_a_name_and_a_birth_date_in_two_word_paragraphs(self):
         W='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
         stream=BytesIO()
@@ -109,11 +117,11 @@ class UnusualNamesTests(unittest.TestCase):
         for text in ('dear sir or madam,','dear valued customer,','dear hiring manager,','hi there,','hello everyone,','dear billing department,','name: not provided','patient: knee pain',
                      'patient: severe dyspnea','client: small business','contact: front desk','the dr. will see you now','the dr. recommends rest','turn on sunset dr today',
                      '123 oak dr suite 4','it took 30 ms longer','main office 602-555-0142','customer service 602-555-0142','roadside assistance 602-555-0142','please verify patient dob',
-                     'customer support <help@example.com>','progress note\nDOB: 1/2/1990'):
+                     'customer support <help@example.com>','progress note\nDOB: 1/2/1990','We met several deadlines.','The insurance company called.','Ask customer support.','The patient denied dyspnea.'):
             with self.subTest(text=text):
                 self.assertEqual(scrub_text(text,auto_names=True,personal=True).counts_by_type.get('PERSON',0),0)
     def test_many_clue_words_are_fast(self):
-        for text in (' '*100000,'dr. '*25000,'mr. a b c d '*8000,'602-555-0142 '*8000,'dob\n'*20000,'dear '*20000,'zq zx 602-555-0142\n'*2000):
+        for text in (' '*100000,'dr. '*25000,'mr. a b c d '*8000,'602-555-0142 '*8000,'dob\n'*20000,'dear '*20000,'zq zx 602-555-0142\n'*2000,'told a b c d '*8000,'a b c d called '*8000,'name: a '*12000,'name:'+' '*100000):
             started=time.monotonic()
             list(_cued(text))
             self.assertLess(time.monotonic()-started,3)

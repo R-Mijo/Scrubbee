@@ -9,6 +9,8 @@ import re
 import sys
 from threading import RLock
 
+from .personal import _PERSON_WORDS
+
 _lock = RLock()
 # Small models sometimes call form labels people.
 LABELS = {'email', 'phone', 'address', 'patient', 'member', 'name', 'date', 'dob', 'ssn'}
@@ -220,6 +222,18 @@ _WORDS_BEHIND = re.compile(r"(?<![\w'@/.\\-])(?P<v>[^\W\d_][\w'-]{0,40}(?:[ ][^\
                            r"(?:(?<![\w'-])(?:tel|phone|ph|cell|mobile|e-?mail)[.:]{0,2}[ \t]{1,3})?[(<]?\Z", re.I)
 _NO_NAME = _BESIDE | _SHORT | _NOT_PEOPLE | frozenset('bud buddy cell desk email fax front home landlord line main mobile neighbor number phone sweetheart tel voicemail work'.split())
 
+# In a sentence: "spoke with precious alabaxter about it", "precious alabaxter called".
+_LEAD = re.compile(r"(?<![\w'-])(?:told|tell|asked|ask|met(?: with)?|helped|invited|hired|fired|thanked|contacted|emailed|texted|called|remind|reminded|thanks to|thank you|married to|named"
+                   r"|(?:speak|spoke|talk|talked|meet|meeting|visit|visited|appointment) (?:to|with)|signed by|filed by|sent by|written by|requested by|letter from|claim from|call from|email from|message from)"
+                   r"[ ](?=[^\W\d_])", re.I)
+_VERB = re.compile(rf"(?<=[\w'-])[ ]{_ASIDE}{_DOES}\b", re.I)
+# A form that asks for a name and nothing else. What follows is a name even when it is made of everyday words.
+_NAME_FIELD = re.compile(rf"(?:\A|(?<=[\n\x00;|,.(]))[ \t]*(?:(?:{_PERSON_WORDS}|full|first|last|middle|maiden|legal|given|family|preferred)(?:'s)?[ ]){{0,2}}(?:sur)?name[ \t]*[:=][ \t]*"
+                         r"(?P<v>[^\W\d_][\w'-]{0,40}(?:[ ][^\W\d_][\w'-]{0,40}){0,3})(?=[ \t]*(?:[\n\r\x00;,|(]|\.(?!\w)|\Z))", re.I)
+_NO_FIELD = _BESIDE | _SHORT | _NOT_PEOPLE | frozenset('''
+    above anonymous applicable available below blank confidential declined field hidden illegible missing na nil none null omitted pending private provided redacted required
+    same signature unclear unknown unnamed unreadable unsure withheld'''.split())
+
 
 def _cued(text):
     """Yield lists of (start, end) that may be a name because of the words around them, the longest first."""
@@ -232,6 +246,15 @@ def _cued(text):
             continue  # "12 Oak Dr Phoenix" is an address.
         words = until_stop(list(re.compile('[^ ]+').finditer(text, *ahead.span())))
         yield [(words[0].start(), word.end()) for word in reversed(words)]
+    for match in _LEAD.finditer(text):
+        ahead = _WORDS_AHEAD.match(text, match.end())
+        words = until_stop(list(re.compile('[^ ]+').finditer(text, *ahead.span()))) if ahead else []
+        yield [(words[0].start(), word.end()) for word in reversed(words[1:])]
+    for match in _VERB.finditer(text):
+        behind = _WORDS_BEHIND.search(text, max(0, match.start() - 200), match.start())
+        if behind:
+            words = until_stop(list(re.compile('[^ ]+').finditer(text, *behind.span('v')))[::-1])
+            yield [(word.start(), words[0].end()) for word in words[:0:-1]]
     for match in _HELLO.finditer(text):
         ahead = _WORDS_AHEAD.match(text, match.end())
         if ahead and re.compile(r'[ ]*(?:[,:!\n\x00]|\Z)').match(text, ahead.end()) and not any(word in _NO_NAME for word in ahead.group().casefold().split()):
@@ -308,6 +331,9 @@ def rest_of_names(text, people, values=(), others=()):
             consider([(value_start + piece.start(), value_start + piece.end())])
     for choices in _cued(text):
         consider(choices, cued=True)
+    for match in _NAME_FIELD.finditer(text):
+        if not _NO_FIELD & set(match.group('v').casefold().split()) and not any(letter.isupper() for letter in match.group('v')):
+            found.append(match.span('v'))
     sure = _people_among({name for choices in maybe for _, _, sets in choices for names in sets for name in names})
     for choices in maybe:
         found += [(start, end) for start, end, sets in choices if any(names <= sure for names in sets)][:1]
