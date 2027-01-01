@@ -5,7 +5,7 @@ import re
 import time
 import unittest
 import zipfile
-from scrubbee.names import available, unusual_names
+from scrubbee.names import _cued, available, unusual_names
 from scrubbee.core import scrub_text, scrub_bytes, restore_text
 
 @unittest.skipUnless(available(), 'Optional local English model is not installed')
@@ -89,6 +89,34 @@ class UnusualNamesTests(unittest.TestCase):
             with self.subTest(text=text):
                 small=[word for word in re.findall(r"[\w']+",text) if word.islower()]
                 self.assertEqual([word for word in re.findall(r"[\w']+",self.left(text)) if word.islower()],small)
+    def test_names_beside_clue_words(self):
+        """The words around these names say that a person is meant, even with no capital letter."""
+        clues=('Name: {}','Patient: {}','Member: {}','Client: {}','Dear {},','dear {},','Mr. {} called.','ms. {} called.','Dr. {} will see you.','saw dr {} on tuesday',
+               '{}, DOB 4/12/1961','{}\nDOB: 04/12/1961','{} 602-555-0142','{} cell (602) 555-0142','{} <someone@example.com>')
+        for name in ('Precious Alabaxter','Muhammed Chevy Chewy Jones','precious alabaxter','muhammed chevy chewy jones','maria jones'):
+            for text in clues:
+                with self.subTest(name=name,text=text):
+                    self.assertNotRegex(self.left(text.format(name)),'(?i)'+'|'.join(name.split()))
+    def test_a_name_and_a_birth_date_in_two_word_paragraphs(self):
+        W='http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+        stream=BytesIO()
+        with zipfile.ZipFile(stream,'w') as archive:
+            archive.writestr('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>')
+            archive.writestr('word/document.xml',f'<w:document xmlns:w="{W}"><w:body>'+''.join(f'<w:p><w:r><w:t>{text}</w:t></w:r></w:p>' for text in ('precious alabaxter','DOB: 04/12/1961'))+'</w:body></w:document>')
+        output,report,vault=scrub_bytes('test.docx',stream.getvalue(),auto_names=True,personal=True)
+        self.assertIn('precious alabaxter',vault.token_to_raw.values())
+    def test_ordinary_words_beside_clue_words_stay(self):
+        for text in ('dear sir or madam,','dear valued customer,','dear hiring manager,','hi there,','hello everyone,','dear billing department,','name: not provided','patient: knee pain',
+                     'patient: severe dyspnea','client: small business','contact: front desk','the dr. will see you now','the dr. recommends rest','turn on sunset dr today',
+                     '123 oak dr suite 4','it took 30 ms longer','main office 602-555-0142','customer service 602-555-0142','roadside assistance 602-555-0142','please verify patient dob',
+                     'customer support <help@example.com>','progress note\nDOB: 1/2/1990'):
+            with self.subTest(text=text):
+                self.assertEqual(scrub_text(text,auto_names=True,personal=True).counts_by_type.get('PERSON',0),0)
+    def test_many_clue_words_are_fast(self):
+        for text in (' '*100000,'dr. '*25000,'mr. a b c d '*8000,'602-555-0142 '*8000,'dob\n'*20000,'dear '*20000,'zq zx 602-555-0142\n'*2000):
+            started=time.monotonic()
+            list(_cued(text))
+            self.assertLess(time.monotonic()-started,3)
     def test_many_unknown_words_are_fast(self):
         started=time.monotonic()
         scrub_text('Patient: Itzel Moreno and Jenkins peperoni. '*3000,auto_names=True,personal=True)

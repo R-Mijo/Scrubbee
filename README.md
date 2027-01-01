@@ -95,6 +95,15 @@ A full score here means that the patterns fit these examples. It does not mean t
 
 It also hides some things that are not private, such as a product name that looks like a person's name.
 
+## Known limitations and roadmap
+
+- **No word list covers every name.** Rare, international and creative names can be missed, above all when they are typed in small letters
+  or are also everyday words.
+- **Clue words help, but they do not catch everything.** Scrubbee looks harder for a name after words such as "Name:", "Patient:", "Dear"
+  and "Dr.", and right before a birth date, phone number or email address. A person must still read every clean copy before it is shared.
+- **Planned, not built yet:** an optional second name model that runs offline, such as GLiNER, next to the spaCy model that Scrubbee
+  already uses.
+
 ## The key
 
 To put details back, Scrubbee needs the key, a file with the original values. Keep it private and never share it with the clean copy. The

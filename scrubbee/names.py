@@ -209,6 +209,40 @@ def _people_among(names):
     return {name for number, name in enumerate(names) if any(answers[2 * number:2 * number + 2])}
 
 
+# Words around a name that say a person is meant, for names typed with no capital letter at all: "dr. precious alabaxter".
+_TITLE = re.compile(r"(?<![\w.'@/-])(?<!\d[ ])(?:(?:mr|mrs|ms|mx|dr|prof|rev)\.|mr|mrs|ms|dr)[ ]+(?=[^\W\d_])", re.I)
+_HELLO = re.compile(r"(?<![^\n\x00])[ \t]*(?:dear|hi|hello|hey)[ ]+(?=[^\W\d_])", re.I)
+# What stands right behind a name in a list of contacts: a birth date, a phone number or an email address.
+_CONTACT = re.compile(r"(?<![\w.+-])(?:(?:dob|d\.o\.b|date of birth|birth ?date)\b|(?:\+?1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}(?!\w)|[\w.+-]{1,64}@[\w-]{1,63}\.\w)", re.I)
+_STREET_BEFORE = re.compile(r"\d[\w-]*(?:[ ][\w.'-]+){1,4}[ ]\Z")
+_WORDS_AHEAD = re.compile(r"[^\W\d_][\w'-]{0,40}(?![\w@/\\]|\.\w)(?:[ ][^\W\d_][\w'-]{0,40}(?![\w@/\\]|\.\w)){0,3}")
+_WORDS_BEHIND = re.compile(r"(?<![\w'@/.\\-])(?P<v>[^\W\d_][\w'-]{0,40}(?:[ ][^\W\d_][\w'-]{0,40}){1,3}?)[ \t]{0,3}[,;:(<|/-]?[ \t]{0,3}[\n\x00]?[ \t]{0,3}"
+                           r"(?:(?<![\w'-])(?:tel|phone|ph|cell|mobile|e-?mail)[.:]{0,2}[ \t]{1,3})?[(<]?\Z", re.I)
+_NO_NAME = _BESIDE | _SHORT | _NOT_PEOPLE | frozenset('bud buddy cell desk email fax front home landlord line main mobile neighbor number phone sweetheart tel voicemail work'.split())
+
+
+def _cued(text):
+    """Yield lists of (start, end) that may be a name because of the words around them, the longest first."""
+    def until_stop(words):
+        count = next((number for number, word in enumerate(words) if word.group().casefold() in _NO_NAME), len(words))
+        return words[:count]
+    for match in _TITLE.finditer(text):
+        ahead = _WORDS_AHEAD.match(text, match.end())
+        if not ahead or match.group()[:2].casefold() == 'dr' and _STREET_BEFORE.search(text, max(0, match.start() - 80), match.start()):
+            continue  # "12 Oak Dr Phoenix" is an address.
+        words = until_stop(list(re.compile('[^ ]+').finditer(text, *ahead.span())))
+        yield [(words[0].start(), word.end()) for word in reversed(words)]
+    for match in _HELLO.finditer(text):
+        ahead = _WORDS_AHEAD.match(text, match.end())
+        if ahead and re.compile(r'[ ]*(?:[,:!\n\x00]|\Z)').match(text, ahead.end()) and not any(word in _NO_NAME for word in ahead.group().casefold().split()):
+            yield [ahead.span()]
+    for match in _CONTACT.finditer(text):
+        behind = _WORDS_BEHIND.search(text, max(0, match.start() - 200), match.start())
+        if behind:
+            words = until_stop(list(re.compile('[^ ]+').finditer(text, *behind.span('v')))[::-1])
+            yield [(word.start(), words[0].end()) for word in words[:0:-1]]
+
+
 _PAIR = re.compile(rf"(?<![\w'@/.\\-])(?=(?P<a>[^\W\d_][\w'-]*)[ ](?P<b>[^\W\d_][\w'-]*)(?![\w@/\\]|\.\w))")
 
 
@@ -244,21 +278,40 @@ def rest_of_names(text, people, values=(), others=()):
     covered = bytearray(len(text))
     for start, end in (*people, *found, *others):
         covered[start:end] = b'\1' * (end - start)
-    maybe = []
+    maybe = []  # Each with the spans to try in turn, and for each the sets of words that the model has to take for a person.
+
+    def consider(choices, cued=False):
+        ready = []
+        for start, end in choices:
+            words = [(start + word.start(), start + word.end(), word.group().casefold()) for word in re.finditer('[^ ]+', text[start:end])]
+            small = [word for first, last, word in words if not all(covered[first:last])]
+            if not small:
+                break
+            if any(word in _SHORT or word in _BESIDE or word in _NOT_PEOPLE for word in small):
+                continue
+            sets = []
+            if not any(text[first].isupper() for first, _, _ in words):
+                # Typed with no capital letter. Such a name begins and ends with words that are in no dictionary, or that the model
+                # or the lists above know as names.
+                sets.append({word for word in (words[0][2], words[-1][2]) if word in small and word not in _LAST_HERE and _ordinary(word)})
+            elif cued:
+                continue  # Names with capital letters are found without these cues.
+            elif len(small) < len(words) and all(not _ordinary(word) or word in _LAST_HERE for word in small):
+                sets.append(set())
+            if any(not _ordinary(word) for word in small):
+                sets.append({text[start:end]} if any(_ordinary(word) for word in small) else set())
+            ready.append((start, end, sets))
+        if ready:
+            maybe.append(ready)
     for value_start, value_end in values:
         for piece in re.finditer(r"[^\W\d_][\w'-]*(?:[ ][^\W\d_](?:[\w'-]*|\.)){1,3}", text[value_start:value_end]):
-            start = value_start + piece.start()
-            words = [(start + word.start(), start + word.end(), word.group().casefold()) for word in re.finditer('[^ ]+', piece.group())]
-            small = [word for first, last, word in words if not all(covered[first:last])]
-            if not small or any(word in _SHORT or word in _BESIDE or word in _NOT_PEOPLE for word in small):
-                continue
-            unknown = [not _ordinary(word) for word in small]
-            if all(unknown) or len(small) < len(words) and all(new or word in _LAST_HERE for new, word in zip(unknown, small)):
-                found.append((start, start + len(piece.group())))
-            elif any(unknown):
-                maybe.append((start, start + len(piece.group()), piece.group()))
-    sure = _people_among({name for _, _, name in maybe})
-    return found + [(start, end) for start, end, name in maybe if name in sure]
+            consider([(value_start + piece.start(), value_start + piece.end())])
+    for choices in _cued(text):
+        consider(choices, cued=True)
+    sure = _people_among({name for choices in maybe for _, _, sets in choices for names in sets for name in names})
+    for choices in maybe:
+        found += [(start, end) for start, end, sets in choices if any(names <= sure for names in sets)][:1]
+    return found
 
 
 def entities(text):
